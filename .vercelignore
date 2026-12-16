@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+.next
+.env*
+!.env.example
+tests
+test-results
+playwright-report
+coverage
+docs
+PLANO_IMPLEMENTACAO.md
+*.log
+*.tsbuildinfo

@@ -1,0 +1,31 @@
+export function legacyFixture(): string {
+  const rows = Array.from({ length: 24 }, () => Array.from({ length: 12 }, () => ""));
+  rows[2][1] = "Saldo: R$ 105,00";
+  rows[3][7] = "Categoria";
+  rows[3][8] = "Método";
+  rows[3][9] = "Valor Esperado";
+  rows[3][10] = "Valor gasto";
+  rows[8][1] = "Entradas";
+  rows[9][1] = "Salário";
+  rows[9][3] = "R$ 100,00";
+  rows[10][1] = "Extra";
+  rows[10][3] = "R$ 10,00";
+  rows[9][7] = "Cred.MP";
+  rows[9][8] = "Débito";
+  rows[9][10] = "R$ 2,00";
+  rows[10][7] = "Cred.MP";
+  rows[10][8] = "Débito";
+  rows[10][10] = "R$ 3,00";
+  rows[11][7] = "Internet";
+  rows[11][8] = "Débito";
+  rows[11][9] = "R$ 15,00";
+  rows[15][1] = "Total";
+  rows[15][3] = "R$ 110,00";
+  rows[17][1] = "Saídas";
+  rows[18][1] = "Débito";
+  rows[18][3] = "R$ 5,00";
+  rows[23][1] = "Total";
+  rows[23][3] = "R$ 5,00";
+  rows[23][4] = "4,55%";
+  return rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\r\n") + "\r\n";
+}

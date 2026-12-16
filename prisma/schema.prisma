@@ -1,0 +1,450 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum HouseholdRole {
+  OWNER
+  EDITOR
+}
+
+enum MonthStatus {
+  OPEN
+  CLOSED
+}
+
+enum EntryKind {
+  INCOME
+  EXPENSE
+  INVESTMENT
+}
+
+enum MoneySource {
+  CASH
+  VA
+  VR
+}
+
+enum ImportStatus {
+  COMMITTED
+}
+
+enum ImportRowStatus {
+  CREATED
+  CATEGORY_ONLY
+  SKIPPED
+}
+
+model User {
+  id              String            @id @default(uuid()) @db.Uuid
+  googleSubject   String            @unique @map("google_subject") @db.VarChar(255)
+  email           String            @db.VarChar(320)
+  emailNormalized String            @map("email_normalized") @db.VarChar(320)
+  name            String?           @db.VarChar(200)
+  image           String?           @db.Text
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships     HouseholdMember[]
+  acceptedInvites HouseholdInvite[] @relation("InviteAcceptor")
+  auditEvents     AuditEvent[]
+  inboxTokens     InboxToken[]
+
+  @@index([emailNormalized])
+  @@map("users")
+}
+
+model Household {
+  id               String             @id @default(uuid()) @db.Uuid
+  name             String             @db.VarChar(120)
+  currency         String             @default("BRL") @db.Char(3)
+  timezone         String             @default("America/Sao_Paulo") @db.VarChar(100)
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  members          HouseholdMember[]
+  invites          HouseholdInvite[]
+  months           Month[]
+  globalCategories GlobalCategory[]
+  paymentMethods   PaymentMethod[]
+  entries          Entry[]
+  creditPurchases  CreditPurchase[]
+  creditCards      CreditCard[]
+  creditStatements CreditStatement[]
+  importBatches    ImportBatch[]
+  externalRecords  ExternalRecord[]
+  inboxItems       InboxItem[]
+  inboxCards       InboxCard[]
+  inboxTokens      InboxToken[]
+  auditEvents      AuditEvent[]
+
+  @@map("households")
+}
+
+model HouseholdMember {
+  householdId String        @map("household_id") @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  role        HouseholdRole
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  household   Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([householdId, userId])
+  @@index([userId])
+  @@map("household_members")
+}
+
+model HouseholdInvite {
+  id                 String        @id @default(uuid()) @db.Uuid
+  householdId        String        @map("household_id") @db.Uuid
+  emailNormalized    String        @map("email_normalized") @db.VarChar(320)
+  role               HouseholdRole
+  tokenHash          String        @unique @map("token_hash") @db.Char(64)
+  expiresAt          DateTime      @map("expires_at") @db.Timestamptz(6)
+  acceptedAt         DateTime?     @map("accepted_at") @db.Timestamptz(6)
+  acceptedByUserId   String?       @map("accepted_by_user_id") @db.Uuid
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  household          Household     @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  acceptedByUser     User?         @relation("InviteAcceptor", fields: [acceptedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([householdId, emailNormalized, expiresAt])
+  @@map("household_invites")
+}
+
+model Month {
+  id              String          @id @default(uuid()) @db.Uuid
+  householdId     String          @map("household_id") @db.Uuid
+  year            Int             @db.SmallInt
+  month           Int             @db.SmallInt
+  periodStart     DateTime?       @map("period_start") @db.Date
+  periodEnd       DateTime?       @map("period_end") @db.Date
+  status          MonthStatus     @default(OPEN)
+  closedAt        DateTime?       @map("closed_at") @db.Timestamptz(6)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  household       Household       @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  categories      MonthCategory[]
+  entries         Entry[]
+  importBatches   ImportBatch[]
+
+  @@unique([householdId, year, month])
+  @@unique([id, householdId])
+  @@index([householdId, status, year, month])
+  @@map("months")
+}
+
+model GlobalCategory {
+  id                    String          @id @default(uuid()) @db.Uuid
+  householdId           String          @map("household_id") @db.Uuid
+  name                  String          @db.VarChar(100)
+  normalizedName        String          @map("normalized_name") @db.VarChar(100)
+  defaultExpectedAmount Decimal         @default(0) @map("default_expected_amount") @db.Decimal(14, 2)
+  active                Boolean         @default(true)
+  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  household             Household       @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  monthCategories       MonthCategory[]
+
+  @@unique([householdId, normalizedName])
+  @@unique([id, householdId])
+  @@map("global_categories")
+}
+
+model MonthCategory {
+  id             String          @id @default(uuid()) @db.Uuid
+  householdId    String          @map("household_id") @db.Uuid
+  monthId        String          @map("month_id") @db.Uuid
+  globalCategoryId String?       @map("global_category_id") @db.Uuid
+  name           String          @db.VarChar(100)
+  normalizedName String          @map("normalized_name") @db.VarChar(100)
+  expectedAmount Decimal         @default(0) @map("expected_amount") @db.Decimal(14, 2)
+  position       Int             @default(0)
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  month          Month           @relation(fields: [monthId, householdId], references: [id, householdId], onDelete: Restrict)
+  globalCategory GlobalCategory? @relation(fields: [globalCategoryId, householdId], references: [id, householdId], onDelete: Restrict)
+  entries        Entry[]
+  importRows     ImportRow[]
+
+  @@unique([id, monthId])
+  @@unique([monthId, normalizedName])
+  @@unique([monthId, globalCategoryId])
+  @@index([householdId, monthId, position])
+  @@map("month_categories")
+}
+
+model PaymentMethod {
+  id             String    @id @default(uuid()) @db.Uuid
+  householdId    String    @map("household_id") @db.Uuid
+  name           String    @db.VarChar(100)
+  normalizedName String    @map("normalized_name") @db.VarChar(100)
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  household      Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  entries        Entry[]
+  creditPurchases CreditPurchase[]
+
+  @@unique([householdId, normalizedName])
+  @@unique([id, householdId])
+  @@map("payment_methods")
+}
+
+model Entry {
+  id              String         @id @default(uuid()) @db.Uuid
+  householdId     String         @map("household_id") @db.Uuid
+  monthId         String         @map("month_id") @db.Uuid
+  monthCategoryId String?        @map("month_category_id") @db.Uuid
+  paymentMethodId String?        @map("payment_method_id") @db.Uuid
+  kind            EntryKind
+  moneySource     MoneySource    @default(CASH) @map("money_source")
+  description     String         @db.VarChar(300)
+  occurredOn      DateTime?      @map("occurred_on") @db.Date
+  amount          Decimal        @db.Decimal(14, 2)
+  creditInstallmentId String?     @map("credit_installment_id") @db.Uuid
+  creditStatementId String?       @map("credit_statement_id") @db.Uuid
+  deletedAt       DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  household       Household      @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  month           Month          @relation(fields: [monthId, householdId], references: [id, householdId], onDelete: Restrict)
+  monthCategory   MonthCategory? @relation(fields: [monthCategoryId, monthId], references: [id, monthId], onDelete: Restrict)
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId, householdId], references: [id, householdId], onDelete: Restrict)
+  importRow       ImportRow?
+  creditInstallment CreditInstallment? @relation(fields: [creditInstallmentId, householdId], references: [id, householdId], onDelete: Restrict)
+  creditStatement CreditStatement? @relation(fields: [creditStatementId, householdId], references: [id, householdId], onDelete: Restrict)
+
+  @@unique([creditInstallmentId, householdId])
+  @@unique([creditStatementId, householdId])
+  @@index([householdId, monthId, kind, deletedAt])
+  @@index([monthId, monthCategoryId, deletedAt])
+  @@index([monthId, paymentMethodId, deletedAt])
+  @@index([monthId, occurredOn])
+  // Additional partial timeline index (including NULLS LAST) lives in migration 20260928143000_activity_index.
+  @@map("entries")
+}
+
+model CreditPurchase {
+  id               String             @id @default(uuid()) @db.Uuid
+  householdId      String             @map("household_id") @db.Uuid
+  paymentMethodId  String             @map("payment_method_id") @db.Uuid
+  creditCardId     String             @map("credit_card_id") @db.Uuid
+  description      String             @db.VarChar(300)
+  purchasedOn      DateTime           @map("purchased_on") @db.Date
+  categoryName     String             @map("category_name") @db.VarChar(100)
+  categoryNormalizedName String       @map("category_normalized_name") @db.VarChar(100)
+  installmentAmount Decimal           @map("installment_amount") @db.Decimal(14, 2)
+  installmentCount Int               @map("installment_count") @db.SmallInt
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  household        Household          @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  paymentMethod    PaymentMethod      @relation(fields: [paymentMethodId, householdId], references: [id, householdId], onDelete: Restrict)
+  creditCard       CreditCard         @relation(fields: [creditCardId, householdId], references: [id, householdId], onDelete: Restrict)
+  installments     CreditInstallment[]
+
+  @@unique([id, householdId])
+  @@index([householdId, createdAt])
+  @@index([paymentMethodId, householdId])
+  @@index([creditCardId, householdId])
+  @@map("credit_purchases")
+}
+
+model CreditCard {
+  id             String           @id @default(uuid()) @db.Uuid
+  householdId    String           @map("household_id") @db.Uuid
+  bankName       String           @map("bank_name") @db.VarChar(100)
+  name           String?          @db.VarChar(100)
+  limit          Decimal          @db.Decimal(14, 2)
+  color          String           @default("#8A05BE") @db.Char(7)
+  active         Boolean          @default(true)
+  closingDay     Int?             @map("closing_day") @db.SmallInt
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  household      Household        @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  purchases      CreditPurchase[]
+  statements     CreditStatement[]
+
+  @@unique([id, householdId])
+  @@index([householdId, active, bankName])
+  @@map("credit_cards")
+}
+
+model CreditInstallment {
+  id              String         @id @default(uuid()) @db.Uuid
+  householdId     String         @map("household_id") @db.Uuid
+  purchaseId      String         @map("purchase_id") @db.Uuid
+  number          Int            @db.SmallInt
+  year            Int            @db.SmallInt
+  month           Int            @db.SmallInt
+  paidAt          DateTime?      @map("paid_at") @db.Timestamptz(6)
+  deletedAt       DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  statementId     String?        @map("statement_id") @db.Uuid
+  purchase        CreditPurchase @relation(fields: [purchaseId, householdId], references: [id, householdId], onDelete: Restrict)
+  statement       CreditStatement? @relation(fields: [statementId, householdId], references: [id, householdId], onDelete: Restrict)
+  entry           Entry?
+
+  @@unique([id, householdId])
+  @@unique([purchaseId, number])
+  @@unique([purchaseId, year, month])
+  @@index([householdId, year, month, deletedAt])
+  @@index([householdId, paidAt, deletedAt, purchaseId])
+  @@index([statementId, householdId, deletedAt])
+  @@map("credit_installments")
+}
+
+model CreditStatement {
+  id             String          @id @default(uuid()) @db.Uuid
+  householdId    String          @map("household_id") @db.Uuid
+  creditCardId   String          @map("credit_card_id") @db.Uuid
+  year           Int             @db.SmallInt
+  month          Int             @db.SmallInt
+  closingOn      DateTime        @map("closing_on") @db.Date
+  dueOn          DateTime        @map("due_on") @db.Date
+  paidAt         DateTime?       @map("paid_at") @db.Timestamptz(6)
+  paidAmount     Decimal?        @map("paid_amount") @db.Decimal(14, 2)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  household      Household       @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  creditCard     CreditCard      @relation(fields: [creditCardId, householdId], references: [id, householdId], onDelete: Restrict)
+  installments   CreditInstallment[]
+  paymentEntry   Entry?
+
+  @@unique([id, householdId])
+  @@unique([creditCardId, year, month])
+  @@index([householdId, dueOn, paidAt])
+  @@map("credit_statements")
+}
+
+model ImportBatch {
+  id             String       @id @default(uuid()) @db.Uuid
+  householdId    String       @map("household_id") @db.Uuid
+  monthId        String       @map("month_id") @db.Uuid
+  fileHash       String       @map("file_hash") @db.Char(64)
+  filename       String       @db.VarChar(255)
+  adapterVersion Int          @map("adapter_version")
+  status         ImportStatus @default(COMMITTED)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  household      Household    @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  month          Month        @relation(fields: [monthId, householdId], references: [id, householdId], onDelete: Restrict)
+  rows           ImportRow[]
+
+  @@unique([householdId, monthId, fileHash])
+  @@index([householdId, createdAt])
+  @@map("import_batches")
+}
+
+model ImportRow {
+  id                String          @id @default(uuid()) @db.Uuid
+  importBatchId     String          @map("import_batch_id") @db.Uuid
+  sourceRow         Int             @map("source_row")
+  sourceColumn      Int             @map("source_column")
+  status            ImportRowStatus
+  entryId           String?         @unique @map("entry_id") @db.Uuid
+  monthCategoryId   String?         @map("month_category_id") @db.Uuid
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  batch             ImportBatch     @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
+  entry             Entry?          @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  monthCategory     MonthCategory?  @relation(fields: [monthCategoryId], references: [id], onDelete: Restrict)
+
+  @@unique([importBatchId, sourceRow, sourceColumn])
+  @@map("import_rows")
+}
+
+// Identifiers from bank exports (Open Finance) already imported, to avoid duplicates.
+model ExternalRecord {
+  householdId String    @map("household_id") @db.Uuid
+  source      String    @db.VarChar(40)
+  externalId  String    @map("external_id") @db.VarChar(200)
+  entityType  String    @map("entity_type") @db.VarChar(40)
+  entityId    String    @map("entity_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+
+  @@id([householdId, source, externalId])
+  @@index([householdId, entityType, entityId])
+  @@map("external_records")
+}
+
+enum InboxItemStatus {
+  PENDING
+  ACCEPTED
+  DISMISSED
+}
+
+// Bank transactions received automatically, waiting for a person to review them.
+model InboxItem {
+  id                String          @id @default(uuid()) @db.Uuid
+  householdId       String          @map("household_id") @db.Uuid
+  source            String          @db.VarChar(40)
+  externalId        String          @map("external_id") @db.VarChar(160)
+  institution       String          @db.VarChar(100)
+  kind              String          @db.VarChar(20)
+  occurredOn        DateTime        @map("occurred_on") @db.Date
+  description       String          @db.VarChar(300)
+  amount            Decimal         @db.Decimal(14, 2)
+  direction         String          @db.VarChar(10)
+  category          String?         @db.VarChar(100)
+  cardExternalId    String?         @map("card_external_id") @db.VarChar(160)
+  purchaseKey       String?         @map("purchase_key") @db.VarChar(160)
+  installmentNumber Int?            @map("installment_number") @db.SmallInt
+  installmentCount  Int?            @map("installment_count") @db.SmallInt
+  status            InboxItemStatus @default(PENDING)
+  receivedAt        DateTime        @default(now()) @map("received_at") @db.Timestamptz(6)
+  resolvedAt        DateTime?       @map("resolved_at") @db.Timestamptz(6)
+  household         Household       @relation(fields: [householdId], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, source, externalId])
+  @@index([householdId, status, occurredOn])
+  @@map("inbox_items")
+}
+
+// Latest card data sent with inbox transactions (limit and closing day from the bank).
+model InboxCard {
+  householdId String    @map("household_id") @db.Uuid
+  source      String    @db.VarChar(40)
+  externalId  String    @map("external_id") @db.VarChar(160)
+  bankName    String    @map("bank_name") @db.VarChar(100)
+  name        String?   @db.VarChar(100)
+  limit       Decimal   @db.Decimal(14, 2)
+  closingDay  Int?      @map("closing_day") @db.SmallInt
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+
+  @@id([householdId, source, externalId])
+  @@map("inbox_cards")
+}
+
+// Keys used by automatic senders; only the SHA-256 hash is stored.
+model InboxToken {
+  id              String    @id @default(uuid()) @db.Uuid
+  householdId     String    @map("household_id") @db.Uuid
+  tokenHash       String    @unique @map("token_hash") @db.Char(64)
+  label           String    @db.VarChar(80)
+  createdByUserId String    @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  household       Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  createdBy       User      @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([householdId, revokedAt])
+  @@map("inbox_tokens")
+}
+
+model AuditEvent {
+  id           String    @id @default(uuid()) @db.Uuid
+  householdId  String    @map("household_id") @db.Uuid
+  actorUserId  String    @map("actor_user_id") @db.Uuid
+  action       String    @db.VarChar(80)
+  entityType   String    @map("entity_type") @db.VarChar(80)
+  entityId     String    @map("entity_id") @db.Uuid
+  details      Json?
+  occurredAt   DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  household    Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  actor        User      @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([householdId, occurredAt])
+  @@index([householdId, entityType, entityId])
+  @@map("audit_events")
+}
